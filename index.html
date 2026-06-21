@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8">
+<title>Interactive Family Tree</title>
+
+<style>
+body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+    padding: 20px;
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+/* Fixed Control Panel at top */
+.control-panel {
+    text-align: center;
+    padding: 15px;
+    background: rgba(255, 255, 255, 0.8);
+    backdrop-filter: blur(10px);
+    border-radius: 12px;
+    margin-bottom: 20px;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+    display: flex;
+    justify-content: center;
+    gap: 15px;
+    position: sticky;
+    top: 10px;
+    z-index: 1000;
+}
+
+h2 {
+    text-align: center;
+    color: #334e68;
+    font-size: 2.2rem;
+    margin: 10px 0;
+}
+
+/* Container that allows infinite horizontal/vertical panning */
+.tree-outer-container {
+    overflow: auto;
+    flex: 1;
+    border: 1px solid rgba(0,0,0,0.08);
+    border-radius: 12px;
+    background: rgba(255,255,255,0.4);
+    padding: 40px;
+}
+
+.tree {
+    display: inline-block; 
+    min-width: 100%;
+}
+
+.tree ul {
+    padding-top: 20px;
+    position: relative;
+    display: flex;
+    justify-content: center;
+}
+
+.tree li {
+    list-style-type: none;
+    text-align: center;
+    position: relative;
+    padding: 20px 10px 0 10px;
+}
+
+/* Branch hiding logic */
+.tree li.collapsed > ul {
+    display: none !important;
+    visibility: hidden !important;
+    max-height: 0 !important;
+    overflow: hidden !important;
+}
+
+/* Tree Connectors */
+.tree li::before,
+.tree li::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 50%;
+    border-top: 3px solid #486581;
+    width: 50%;
+    height: 20px;
+}
+
+.tree li::after {
+    right: auto;
+    left: 50%;
+    border-left: 3px solid #486581;
+}
+
+.tree li:only-child::after,
+.tree li:only-child::before { display: none; }
+.tree li:only-child { padding-top: 20px; }
+.tree li:first-child::before { border: none; }
+.tree li:last-child::after { border: none; }
+
+.tree ul ul::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    border-left: 3px solid #486581;
+    width: 0;
+    height: 20px;
+}
+
+.tree li.collapsed::after, 
+.tree li.collapsed::before {
+    border-bottom: none;
+}
+
+/* Person Cards */
+.person {
+    border: none;
+    padding: 15px;
+    background: white;
+    border-radius: 12px;
+    min-width: 230px;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+    display: inline-block;
+    transition: transform 0.2s, box-shadow 0.2s;
+    border-top: 6px solid #38bec9; 
+    position: relative;
+    z-index: 10;
+}
+
+.person:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 6px 20px rgba(0,0,0,0.15);
+}
+
+.person.root-node { border-top: 6px solid #4c51bf; background: #f7fafc; }
+.person.deceased-node { border-top: 6px solid #a0aec0; background: #f8fafc; }
+.person.has-spouse { border-top: 6px solid #ed64a6; }
+
+.person b {
+    color: #1a202c;
+    font-size: 1.1rem;
+    display: block;
+    margin-bottom: 5px;
+}
+
+/* Status Badges */
+.status-badge {
+    font-size: 11px;
+    font-weight: bold;
+    padding: 3px 8px;
+    border-radius: 12px;
+    display: inline-block;
+    margin-bottom: 5px;
+}
+.status-badge.alive { background: #e6fffa; color: #00a389; }
+.status-badge.deceased { background: #fff5f5; color: #e53e3e; }
+
+.spouse-info {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed #cbd5e0;
+    color: #4a5568;
+    font-size: 0.95rem;
+    text-align: left;
+}
+
+.admin-only {
+    display: none; 
+}
+
+.actions {
+    margin-top: 12px;
+    display: flex;
+    justify-content: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+/* Buttons */
+button {
+    padding: 6px 12px;
+    font-size: 11px;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    cursor: pointer;
+    border: none;
+    border-radius: 6px;
+    transition: all 0.2s;
+    -webkit-appearance: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    background-clip: padding-box;
+}
+
+.btn-main-save { background-color: #2b6cb0; color: white; font-size: 13px; }
+.btn-main-save:active { opacity: 0.8; transform: scale(0.98); }
+.btn-main-save.unsaved-changes { background-color: #dd6b20; animation: pulse 2s infinite; }
+@keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(221, 107, 32, 0.7); }
+    70% { box-shadow: 0 0 0 8px rgba(221, 107, 32, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(221, 107, 32, 0); }
+}
+
+.btn-lock { background-color: #4a5568; color: white; font-size: 13px; }
+.btn-lock:active { opacity: 0.8; transform: scale(0.98); }
+.btn-lock.unlocked { background-color: #e53e3e; }
+
+.btn-edit { background-color: #ed8936; color: white; }
+.btn-edit:active { opacity: 0.8; transform: scale(0.98); }
+.btn-add { background-color: #48bb78; color: white; }
+.btn-add:active { opacity: 0.8; transform: scale(0.98); }
+.btn-delete { background-color: #e53e3e; color: white; }
+.btn-delete:active { opacity: 0.8; transform: scale(0.98); }
+.btn-toggle { background-color: #718096; color: white; }
+.btn-toggle:active { opacity: 0.8; transform: scale(0.98); }
+</style>
+</head>
+<body>
+
+<div class="control-panel">
+    <button id="lockBtn" class="btn-lock unlocked" onclick="toggleAdminAuth()">🔓 Lock Admin Settings</button>
+    <button id="mainSaveBtn" class="btn-main-save" onclick="saveWholeTree()">💾 Save Tree Progress</button>
+</div>
+
+<h2>Family Tree</h2>
+
+<div class="tree-outer-container">
+    <div class="tree">
+        <ul id="treeRoot">
+            <li class="">
+                <div class="person deceased-node" data-name="Pareeth Mather" data-is-deceased="y" data-death-year="" data-spouse-name="Hawwa Umma" data-is-spouse-deceased="y" data-spouse-death-year="">
+                    <span class="details"><span class="status-badge deceased">⚪ Deceased (d. N/A)</span><b>Pareeth Mather</b><div class="spouse-info"><b>Spouse:</b> Hawwa Umma<br><span class="status-badge deceased" style="margin-top:4px;">⚪ Deceased (d. N/A)</span></div></span>
+                    <div class="actions">
+                        <button class="btn-edit admin-only" onclick="editPerson(this)" style="display: inline-block;">Edit</button>
+                        <button class="btn-add admin-only" onclick="addChild(this)" style="display: inline-block;">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                        <button class="btn-toggle" onclick="toggleBranch(this)" style="display: inline-block;">Collapse</button>
+                    </div>
+                </div>
+                <ul><li>
+        <div class="person deceased-node" data-name="Yousufkunju Vaidyar" data-is-deceased="y" data-death-year="" data-spouse-name="" data-is-spouse-deceased="n" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge deceased">⚪ Deceased (d. N/A)</span><b>Yousufkunju Vaidyar</b>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li><li class="">
+        <div class="person deceased-node" data-name="Ummassal umma" data-is-deceased="y" data-death-year="" data-spouse-name="Abdul khader" data-is-spouse-deceased="y" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge deceased">⚪ Deceased (d. N/A)</span><b>Ummassal umma</b><div class="spouse-info"><b>Spouse:</b> Abdul khader<br><span class="status-badge deceased" style="margin-top:4px;">⚪ Deceased (d. N/A)</span></div>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display: inline-block;">Collapse</button>
+            </div>
+        </div>
+        <ul><li class="">
+        <div class="person deceased-node" data-name="MA Sali" data-is-deceased="y" data-death-year="" data-spouse-name="Zabeena Beevi" data-is-spouse-deceased="y" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge deceased">⚪ Deceased (d. N/A)</span><b>MA Sali</b><div class="spouse-info"><b>Spouse:</b> Zabeena Beevi<br><span class="status-badge deceased" style="margin-top:4px;">⚪ Deceased (d. N/A)</span></div>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display: inline-block;">Collapse</button>
+            </div>
+        </div>
+        <ul><li>
+        <div class="person deceased-node" data-name="Zeenath" data-is-deceased="y" data-death-year="" data-spouse-name="Abdul Rahim" data-is-spouse-deceased="y" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge deceased">⚪ Deceased (d. N/A)</span><b>Zeenath</b><div class="spouse-info"><b>Spouse:</b> Abdul Rahim<br><span class="status-badge deceased" style="margin-top:4px;">⚪ Deceased (d. N/A)</span></div>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li><li>
+        <div class="person has-spouse" data-name="Rahina" data-is-deceased="n" data-death-year="" data-spouse-name="Shahul Hameed" data-is-spouse-deceased="y" data-spouse-death-year="2023">
+            <span class="details"><span class="status-badge alive">🟢 Alive</span><b>Rahina</b><div class="spouse-info"><b>Spouse:</b> Shahul Hameed<br><span class="status-badge deceased" style="margin-top:4px;">⚪ Deceased (d. 2023)</span></div></span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li><li>
+        <div class="person has-spouse" data-name="Rahila" data-is-deceased="n" data-death-year="" data-spouse-name="EK JInnah" data-is-spouse-deceased="n" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge alive">🟢 Alive</span><b>Rahila</b><div class="spouse-info"><b>Spouse:</b> EK JInnah<br><span class="status-badge alive" style="margin-top:4px;">🟢 Alive</span></div>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li><li>
+        <div class="person has-spouse" data-name="Thahira" data-is-deceased="n" data-death-year="" data-spouse-name="Thajudeen" data-is-spouse-deceased="n" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge alive">🟢 Alive</span><b>Thahira</b><div class="spouse-info"><b>Spouse:</b> Thajudeen<br><span class="status-badge alive" style="margin-top:4px;">🟢 Alive</span></div>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li><li>
+        <div class="person has-spouse" data-name="Mumthas" data-is-deceased="n" data-death-year="" data-spouse-name="Navas" data-is-spouse-deceased="n" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge alive">🟢 Alive</span><b>Mumthas</b><div class="spouse-info"><b>Spouse:</b> Navas<br><span class="status-badge alive" style="margin-top:4px;">🟢 Alive</span></div>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li><li>
+        <div class="person has-spouse" data-name="Benazeer" data-is-deceased="n" data-death-year="" data-spouse-name="Noushad" data-is-spouse-deceased="n" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge alive">🟢 Alive</span><b>Benazeer</b><div class="spouse-info"><b>Spouse:</b> Noushad<br><span class="status-badge alive" style="margin-top:4px;">🟢 Alive</span></div>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li></ul>
+    </li><li>
+        <div class="person deceased-node" data-name="Thajudeen Koya" data-is-deceased="y" data-death-year="" data-spouse-name="Nafeesa Beevi" data-is-spouse-deceased="y" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge deceased">⚪ Deceased (d. N/A)</span><b>Thajudeen Koya</b><div class="spouse-info"><b>Spouse:</b> Nafeesa Beevi<br><span class="status-badge deceased" style="margin-top:4px;">⚪ Deceased (d. N/A)</span></div>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li><li>
+        <div class="person deceased-node" data-name="Latheefa Beevi" data-is-deceased="y" data-death-year="" data-spouse-name="Abdul Rahim" data-is-spouse-deceased="y" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge deceased">⚪ Deceased (d. N/A)</span><b>Latheefa Beevi</b><div class="spouse-info"><b>Spouse:</b> Abdul Rahim<br><span class="status-badge deceased" style="margin-top:4px;">⚪ Deceased (d. N/A)</span></div>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li><li>
+        <div class="person deceased-node" data-name="Adabia Beevi" data-is-deceased="y" data-death-year="" data-spouse-name="Ismail" data-is-spouse-deceased="y" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge deceased">⚪ Deceased (d. N/A)</span><b>Adabia Beevi</b><div class="spouse-info"><b>Spouse:</b> Ismail<br><span class="status-badge deceased" style="margin-top:4px;">⚪ Deceased (d. N/A)</span></div>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li><li>
+        <div class="person deceased-node" data-name="Badarudeen Koya" data-is-deceased="y" data-death-year="" data-spouse-name="" data-is-spouse-deceased="n" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge deceased">⚪ Deceased (d. N/A)</span><b>Badarudeen Koya</b>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li></ul>
+    </li><li>
+        <div class="person deceased-node" data-name="Koya kunju" data-is-deceased="y" data-death-year="" data-spouse-name="Rahuma beevi" data-is-spouse-deceased="y" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge deceased">⚪ Deceased (d. N/A)</span><b>Koya kunju</b><div class="spouse-info"><b>Spouse:</b> Rahuma beevi<br><span class="status-badge deceased" style="margin-top:4px;">⚪ Deceased (d. N/A)</span></div>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li><li>
+        <div class="person deceased-node" data-name="Sainulabdeen" data-is-deceased="y" data-death-year="" data-spouse-name="Umaiba beevi" data-is-spouse-deceased="y" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge deceased">⚪ Deceased (d. N/A)</span><b>Sainulabdeen</b><div class="spouse-info"><b>Spouse:</b> Umaiba beevi<br><span class="status-badge deceased" style="margin-top:4px;">⚪ Deceased (d. N/A)</span></div>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li><li>
+        <div class="person deceased-node" data-name="Shamsudeen" data-is-deceased="y" data-death-year="" data-spouse-name="Khadija beevi" data-is-spouse-deceased="y" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge deceased">⚪ Deceased (d. N/A)</span><b>Shamsudeen</b><div class="spouse-info"><b>Spouse:</b> Khadija beevi<br><span class="status-badge deceased" style="margin-top:4px;">⚪ Deceased (d. N/A)</span></div>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li><li>
+        <div class="person deceased-node" data-name="Mariyam beevi" data-is-deceased="y" data-death-year="" data-spouse-name="" data-is-spouse-deceased="n" data-spouse-death-year="">
+            <span class="details">
+                <span class="status-badge deceased">⚪ Deceased (d. N/A)</span><b>Mariyam beevi</b>
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: inline-block" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: inline-block" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    </li></ul>
+            </li>
+        </ul>
+    </div>
+</div>
+
+<script>
+let hasUnsavedChanges = false;
+let isAdminUnlocked = false;
+const ADMIN_PASSWORD = "1234"; // <-- CHANGE YOUR PASSWORD HERE
+
+// Detect iOS and mobile webviews (WhatsApp, Instagram, etc)
+function isInMobileWebView() {
+    const ua = navigator.userAgent.toLowerCase();
+    return /whatsapp|instagram|fbav|fban|messenger/.test(ua);
+}
+
+function isIOS() {
+    return /iphone|ipad|ipod/.test(navigator.userAgent.toLowerCase());
+}
+
+const IS_MOBILE_WEBVIEW = isInMobileWebView();
+const IS_IOS = isIOS();
+
+function toggleAdminAuth() {
+    let lockBtn = document.getElementById("lockBtn");
+    
+    if (isAdminUnlocked) {
+        isAdminUnlocked = false;
+        lockBtn.classList.remove("unlocked");
+        lockBtn.innerHTML = "🔒 Unlock Edit Mode";
+        document.querySelectorAll(".admin-only").forEach(el => el.style.display = "none");
+    } else {
+        let attempt = prompt("Enter Password to open Admin Editing Tools:");
+        if (attempt === ADMIN_PASSWORD) {
+            isAdminUnlocked = true;
+            lockBtn.classList.add("unlocked");
+            lockBtn.innerHTML = "🔓 Lock Admin Settings";
+            document.querySelectorAll(".admin-only").forEach(el => el.style.display = "inline-block");
+        } else if (attempt !== null) {
+            alert("Incorrect password access denied.");
+        }
+    }
+}
+
+function setUnsavedChanges(state) {
+    hasUnsavedChanges = state;
+    let saveBtn = document.getElementById("mainSaveBtn");
+    if (state) {
+        saveBtn.classList.add("unsaved-changes");
+        saveBtn.innerHTML = "⚠️ Unsaved Progress! Click to Save";
+    } else {
+        saveBtn.classList.remove("unsaved-changes");
+        saveBtn.innerHTML = "💾 Save Tree Progress";
+    }
+}
+
+window.addEventListener('beforeunload', (event) => {
+    if (hasUnsavedChanges) {
+        event.preventDefault();
+        event.returnValue = '';
+    }
+});
+
+function updateCardColors(element, isDeceased, hasSpouse) {
+    element.classList.remove('deceased-node', 'has-spouse');
+    if (isDeceased) {
+        element.classList.add('deceased-node');
+    } else if (hasSpouse) {
+        element.classList.add('has-spouse');
+    }
+}
+
+function generateCardHTML(name, isDeceased, deathYear, spouseName, isSpouseDeceased, spouseDeathYear) {
+    let html = "";
+    
+    if (isDeceased === "y") {
+        html += `<span class="status-badge deceased">⚪ Deceased (d. ${deathYear || 'N/A'})</span>`;
+    } else {
+        html += `<span class="status-badge alive">🟢 Alive</span>`;
+    }
+    
+    html += `<b>${name}</b>`;
+    
+    if (spouseName) {
+        html += `<div class="spouse-info"><b>Spouse:</b> ${spouseName}<br>`;
+        if (isSpouseDeceased === "y") {
+            html += `<span class="status-badge deceased" style="margin-top:4px;">⚪ Deceased (d. ${spouseDeathYear || 'N/A'})</span>`;
+        } else {
+            html += `<span class="status-badge alive" style="margin-top:4px;">🟢 Alive</span>`;
+        }
+        html += `</div>`;
+    }
+    return html;
+}
+
+function checkToggleButtonVisibility(liElement) {
+    let toggleBtn = liElement.querySelector(":scope > .person .btn-toggle");
+    let childList = liElement.querySelector(":scope > ul");
+    if (toggleBtn && childList) {
+        toggleBtn.style.display = childList.children.length > 0 ? "inline-block" : "none";
+    }
+}
+
+function toggleBranch(btn) {
+    // Prevent default and stop propagation for iOS compatibility
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+    
+    let parentLi = btn.closest("li");
+    if (!parentLi) return;
+    
+    if (parentLi.classList.contains("collapsed")) {
+        parentLi.classList.remove("collapsed");
+        btn.textContent = "Collapse";
+    } else {
+        parentLi.classList.add("collapsed");
+        btn.textContent = "Expand Branch";
+    }
+    
+    return false;
+}
+
+function addChild(btn) {
+    let parentLi = btn.closest("li");
+    let childList = parentLi.querySelector(":scope > ul");
+
+    let name = prompt("Child's Name:");
+    if (!name) return;
+
+    let isDeceased = prompt("Is this person deceased? (y/n):", "n").toLowerCase();
+    let deathYear = "";
+    if (isDeceased === 'y') {
+        deathYear = prompt("Enter Year of Death:");
+    }
+
+    let spouseName = prompt("Spouse's Name (Leave blank if none):");
+    let isSpouseDeceased = "n";
+    let spouseDeathYear = "";
+    if (spouseName) {
+        isSpouseDeceased = prompt("Is the spouse deceased? (y/n):", "n").toLowerCase();
+        if (isSpouseDeceased === 'y') {
+            spouseDeathYear = prompt("Enter Spouse's Year of Death:");
+        }
+    }
+
+    let child = document.createElement("li");
+    let displayStyle = isAdminUnlocked ? "inline-block" : "none";
+    
+    child.innerHTML = `
+        <div class="person">
+            <span class="details">
+                ${generateCardHTML(name, isDeceased, deathYear, spouseName, isSpouseDeceased, spouseDeathYear)}
+            </span>
+            <div class="actions">
+                <button class="btn-edit admin-only" style="display: ${displayStyle}" onclick="editPerson(this)">Edit</button>
+                <button class="btn-add admin-only" style="display: ${displayStyle}" onclick="addChild(this)">Add Child</button>
+                <button class="btn-delete admin-only" onclick="deletePerson(this)" style="display: inline-block;">Delete</button>
+                <button class="btn-delete admin-only" style="display: ${displayStyle}" onclick="deletePerson(this)">Delete</button>
+                <button class="btn-toggle" onclick="toggleBranch(this)" style="display:none;">Collapse</button>
+            </div>
+        </div>
+        <ul></ul>
+    `;
+
+    let personDiv = child.querySelector('.person');
+    personDiv.dataset.name = name;
+    personDiv.dataset.isDeceased = isDeceased;
+    personDiv.dataset.deathYear = deathYear;
+    personDiv.dataset.spouseName = spouseName;
+    personDiv.dataset.isSpouseDeceased = isSpouseDeceased;
+    personDiv.dataset.spouseDeathYear = spouseDeathYear;
+
+    updateCardColors(personDiv, isDeceased === 'y', !!spouseName);
+    childList.appendChild(child);
+    
+    checkToggleButtonVisibility(parentLi);
+    setUnsavedChanges(true);
+}
+
+function editPerson(btn) {
+    let personCard = btn.closest(".person");
+    
+    let currentName = personCard.dataset.name || "Root Person";
+    let currentIsDeceased = personCard.dataset.isDeceased || "n";
+    let currentDeathYear = personCard.dataset.deathYear || "";
+    let currentSpouseName = personCard.dataset.spouseName || "";
+    let currentIsSpouseDeceased = personCard.dataset.isSpouseDeceased || "n";
+    let currentSpouseYear = personCard.dataset.spouseDeathYear || "";
+
+    let newName = prompt("Edit Name:", currentName);
+    if (!newName) return; 
+    
+    let isDeceased = prompt("Is this person deceased? (y/n):", currentIsDeceased).toLowerCase();
+    let newDeathYear = "";
+    if (isDeceased === 'y') {
+        newDeathYear = prompt("Enter Year of Death:", currentDeathYear);
+    }
+
+    let newSpouseName = prompt("Edit Spouse's Name (Leave blank if none):", currentSpouseName);
+    let isSpouseDeceased = "n";
+    let newSpouseYear = "";
+    if (newSpouseName) {
+        isSpouseDeceased = prompt("Is the spouse deceased? (y/n):", currentIsSpouseDeceased).toLowerCase();
+        if (isSpouseDeceased === 'y') {
+            newSpouseYear = prompt("Enter Spouse's Year of Death:", currentSpouseYear);
+        }
+    }
+
+    personCard.dataset.name = newName;
+    personCard.dataset.isDeceased = isDeceased;
+    personCard.dataset.deathYear = newDeathYear;
+    personCard.dataset.spouseName = newSpouseName;
+    personCard.dataset.isSpouseDeceased = isSpouseDeceased;
+    personCard.dataset.spouseDeathYear = newSpouseYear;
+
+    let detailsSpan = personCard.querySelector(".details");
+    detailsSpan.innerHTML = generateCardHTML(newName, isDeceased, newDeathYear, newSpouseName, isSpouseDeceased, newSpouseYear);
+    
+    personCard.classList.remove('root-node');
+    updateCardColors(personCard, isDeceased === 'y', !!newSpouseName);
+    setUnsavedChanges(true);
+}
+
+function deletePerson(btn) {
+    let personCard = btn.closest(".person");
+    let personLi = btn.closest("li");
+    let personName = personCard.dataset.name || "Unknown";
+    
+    // Prevent deleting root
+    let rootLi = document.querySelector("#treeRoot > li");
+    if (personLi === rootLi) {
+        alert("⚠️ Cannot delete the root person. You can edit their name instead.");
+        return;
+    }
+    
+    // Confirm deletion
+    let confirmed = confirm(`Are you sure you want to delete "${personName}" and all their descendants? This cannot be undone.`);
+    if (!confirmed) return;
+    
+    // Remove the entire <li> element
+    personLi.remove();
+    
+    // Update parent's toggle button visibility
+    let parentLi = personLi.parentElement.closest("li");
+    if (parentLi) {
+        checkToggleButtonVisibility(parentLi);
+    }
+    
+    setUnsavedChanges(true);
+    alert(`✓ "${personName}" has been deleted.`);
+}
+
+function saveWholeTree() {
+    // Before exporting HTML, reset the visual collapsed states so the file re-initializes properly
+    // On next load: WhatsApp will auto-expand, normal browsers will start collapsed
+    document.querySelectorAll('li.collapsed').forEach(li => {
+        li.classList.remove('collapsed');
+        let b = li.querySelector('.btn-toggle');
+        if(b) b.textContent = "Collapse";
+    });
+
+    // Collapse all non-root branches again (they'll be re-collapsed on load unless in WhatsApp)
+    let rootLi = document.querySelector("#treeRoot > li");
+    if (rootLi) {
+        rootLi.querySelectorAll("li li").forEach(descendantLi => {
+            descendantLi.classList.add("collapsed");
+            let toggleBtn = descendantLi.querySelector(":scope > .person .btn-toggle");
+            if (toggleBtn && toggleBtn.style.display !== "none") {
+                toggleBtn.textContent = "Expand Branch";
+            }
+        });
+    }
+
+    setUnsavedChanges(false);
+
+    let currentContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+    let blob = new Blob([currentContent], { type: "text/html" });
+    let a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "family_tree.html";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    let rootNode = document.querySelector(".person");
+    if(!rootNode.dataset.name) {
+        rootNode.dataset.name = "Root Person";
+        rootNode.dataset.isDeceased = "n";
+        rootNode.dataset.deathYear = "";
+        rootNode.dataset.spouseName = "";
+        rootNode.dataset.isSpouseDeceased = "n";
+        rootNode.dataset.spouseDeathYear = "";
+    }
+    
+    // Evaluate toggle buttons across all structural elements FIRST
+    document.querySelectorAll('.tree li').forEach(li => {
+        checkToggleButtonVisibility(li);
+        
+        let toggleBtn = li.querySelector(":scope > .person .btn-toggle");
+        if (toggleBtn && li.classList.contains('collapsed')) {
+            toggleBtn.textContent = "Expand Branch";
+        }
+    });
+
+    // Force fully expanded on iOS (it shows expanded by default anyway)
+    if (IS_IOS) {
+        document.querySelectorAll('li.collapsed').forEach(li => {
+            li.classList.remove('collapsed');
+            let toggleBtn = li.querySelector(':scope > .person .btn-toggle');
+            if (toggleBtn) {
+                toggleBtn.textContent = "Collapse";
+            }
+        });
+    } else if (IS_MOBILE_WEBVIEW) {
+        // WhatsApp on non-iOS: expand everything
+        document.querySelectorAll('li.collapsed').forEach(li => {
+            li.classList.remove('collapsed');
+            let toggleBtn = li.querySelector(':scope > .person .btn-toggle');
+            if (toggleBtn) {
+                toggleBtn.textContent = "Collapse";
+            }
+        });
+    } else {
+        // Normal browser behavior: Start with only root expanded, all children collapsed
+        let rootLi = document.querySelector("#treeRoot > li");
+        if (rootLi) {
+            // Keep root expanded
+            rootLi.classList.remove("collapsed");
+            let rootToggleBtn = rootLi.querySelector(":scope > .person .btn-toggle");
+            if (rootToggleBtn && rootLi.querySelector(":scope > ul")?.children.length > 0) {
+                rootToggleBtn.textContent = "Collapse";
+            }
+            
+            // Collapse all descendants
+            rootLi.querySelectorAll("li li").forEach(descendantLi => {
+                descendantLi.classList.add("collapsed");
+                let toggleBtn = descendantLi.querySelector(":scope > .person .btn-toggle");
+                if (toggleBtn && toggleBtn.style.display !== "none") {
+                    toggleBtn.textContent = "Expand Branch";
+                }
+            });
+        }
+    }
+    
+    // Add event delegation for toggle buttons (better iOS support)
+    document.addEventListener('click', function(e) {
+        if (e.target.classList.contains('btn-toggle')) {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleBranch(e.target);
+            return false;
+        }
+    }, true);
+    
+    // Also support touch events for iOS
+    document.addEventListener('touchend', function(e) {
+        if (e.target.classList.contains('btn-toggle')) {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleBranch(e.target);
+            return false;
+        }
+    }, true);
+    
+    document.querySelectorAll(".admin-only").forEach(el => el.style.display = "none");
+    
+    let lockBtn = document.getElementById("lockBtn");
+    lockBtn.classList.remove("unlocked");
+    lockBtn.innerHTML = "🔒 Unlock Edit Mode";
+    isAdminUnlocked = false;
+});
+</script>
+
+</body></html>
